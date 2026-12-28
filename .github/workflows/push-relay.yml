@@ -1,0 +1,70 @@
+name: Push relay
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Test
+        working-directory: push-relay
+        run: node test.mjs
+
+      - name: Install Wrangler
+        run: |
+          set -euo pipefail
+          tools="$(mktemp -d "$RUNNER_TEMP/wrangler.XXXXXXXX")"
+          npm install --prefix "$tools" --no-save --no-audit --no-fund --ignore-scripts wrangler@4.59.1
+          echo "WRANGLER=$tools/node_modules/.bin/wrangler" >> "$GITHUB_ENV"
+
+      - name: Deploy
+        working-directory: push-relay
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          PRO_API_KEY: ${{ secrets.PRO_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          MODERATION_KEY: ${{ secrets.MODERATION_KEY }}
+          SPICY_LYRICS_SECRET_KEY: ${{ secrets.SPICY_LYRICS_SECRET_KEY }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID to the repository secrets"
+            exit 1
+          fi
+          "$WRANGLER" deploy
+          STATS_TOKEN="$(printf 'ayugram-stats\n%s' "$CLOUDFLARE_API_TOKEN" | sha256sum | cut -d' ' -f1)"
+          echo "::add-mask::$STATS_TOKEN"
+          printf '%s' "$STATS_TOKEN" | "$WRANGLER" secret put STATS_TOKEN
+          if [ -n "$GROQ_API_KEY" ]; then printf '%s' "$GROQ_API_KEY" | "$WRANGLER" secret put GROQ_API_KEY; fi
+          if [ -n "$PRO_API_KEY" ]; then printf '%s' "$PRO_API_KEY" | "$WRANGLER" secret put PRO_API_KEY; fi
+          if [ -n "$GEMINI_API_KEY" ]; then printf '%s' "$GEMINI_API_KEY" | "$WRANGLER" secret put GEMINI_API_KEY; fi
+          if [ -n "$MODERATION_KEY" ]; then printf '%s' "$MODERATION_KEY" | "$WRANGLER" secret put MODERATION_KEY; fi
+          if [ -n "$SPICY_LYRICS_SECRET_KEY" ]; then printf '%s' "$SPICY_LYRICS_SECRET_KEY" | "$WRANGLER" secret put SPICY_LYRICS_SECRET_KEY; fi
+
+      - name: Connect the scam report bot
+        working-directory: push-relay
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          OWNER_ID: '1272887902'
+          HOOK_URL: https://relay.mapixdev.com/tg/hook
+        run: |
+          set -euo pipefail
+          if [ -z "$BOT_TOKEN" ]; then echo "::warning::TELEGRAM_BOT_TOKEN is not set"; exit 0; fi
+          API="https://api.telegram.org/bot$BOT_TOKEN"
+          HOOK_SECRET="$(printf 'ayugram-bot\n%s' "$BOT_TOKEN" | sha256sum | cut -d' ' -f1)"
+          echo "::add-mask::$HOOK_SECRET"
+          printf '%s' "$BOT_TOKEN" | "$WRANGLER" secret put REPORT_BOT_TOKEN
+          printf '%s' "$OWNER_ID" | "$WRANGLER" secret put REPORT_CHAT_ID
+          printf '%s' "$HOOK_SECRET" | "$WRANGLER" secret put REPORT_WEBHOOK_SECRET
+          curl -sS "$API/setWebhook" --data-urlencode "url=$HOOK_URL" --data-urlencode "secret_token=$HOOK_SECRET" --data-urlencode 'allowed_updates=["message","callback_query","inline_query"]' --data-urlencode "drop_pending_updates=true"

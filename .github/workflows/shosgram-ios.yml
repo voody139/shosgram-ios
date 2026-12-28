@@ -46,11 +46,12 @@ jobs:
       - name: Inspect project
         run: xcodebuild -project ShosGram.xcodeproj -scheme ShosGram -list
 
-      - name: Build unsigned archive
+      - name: Build unsigned app
         run: |
           set -o pipefail
+          rm -rf build
           mkdir -p build
-          xcodebuild -project ShosGram.xcodeproj -scheme ShosGram -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' DEVELOPMENT_TEAM='' PROVISIONING_PROFILE_SPECIFIER='' MARKETING_VERSION="$APP_VERSION" archive -archivePath build/ShosGram.xcarchive 2>&1 | tee build/xcodebuild.log
+          xcodebuild -project ShosGram.xcodeproj -scheme ShosGram -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' DEVELOPMENT_TEAM='' PROVISIONING_PROFILE_SPECIFIER='' MARKETING_VERSION="$APP_VERSION" build 2>&1 | tee build/xcodebuild.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             echo "xcodebuild failed with exit code $status"
@@ -61,7 +62,7 @@ jobs:
       - name: Package unsigned IPA
         run: |
           set -euo pipefail
-          app="build/ShosGram.xcarchive/Products/Applications/ShosGram.app"
+          app="build/Build/Products/Release-iphoneos/ShosGram.app"
           test -d "$app"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = "$BUNDLE_ID"
           mkdir -p build/Payload
@@ -74,14 +75,6 @@ jobs:
         with:
           name: ShosGram-${{ env.APP_VERSION }}-unsigned-ipa
           path: ShosGram-${{ env.APP_VERSION }}-unsigned.ipa
-          if-no-files-found: error
-          compression-level: 0
-
-      - name: Upload archive
-        uses: actions/upload-artifact@v4
-        with:
-          name: ShosGram-${{ env.APP_VERSION }}-xcarchive
-          path: build/ShosGram.xcarchive
           if-no-files-found: error
           compression-level: 0
 

@@ -28,6 +28,10 @@ env:
   APP_VERSION: ${{ inputs.version || '1.0.0' }}
   BUNDLE_ID: com.voody139.shosgram
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   build:
     runs-on: macos-15
@@ -38,6 +42,9 @@ jobs:
 
       - name: Show Xcode version
         run: xcodebuild -version
+
+      - name: Inspect project
+        run: xcodebuild -project ShosGram.xcodeproj -scheme ShosGram -list
 
       - name: Build unsigned archive
         run: |

@@ -1,0 +1,72 @@
+name: Build ShosGram iOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "CFBundleShortVersionString"
+        required: false
+        default: "1.0.0"
+        type: string
+  push:
+    branches: [main]
+    paths:
+      - "ShosGram/**"
+      - "ShosGram.xcodeproj/**"
+      - ".github/workflows/shosgram-ios.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "ShosGram/**"
+      - "ShosGram.xcodeproj/**"
+      - ".github/workflows/shosgram-ios.yml"
+
+permissions:
+  contents: read
+
+env:
+  APP_VERSION: ${{ inputs.version || '1.0.0' }}
+  BUNDLE_ID: com.voody139.shosgram
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build unsigned archive
+        run: |
+          set -euo pipefail
+          xcodebuild -project ShosGram.xcodeproj -scheme ShosGram -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' MARKETING_VERSION="$APP_VERSION" archive -archivePath build/ShosGram.xcarchive
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          app="build/ShosGram.xcarchive/Products/Applications/ShosGram.app"
+          test -d "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = "$BUNDLE_ID"
+          mkdir -p build/Payload
+          cp -R "$app" build/Payload/
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent build/Payload "ShosGram-${APP_VERSION}-unsigned.ipa"
+          unzip -l "ShosGram-${APP_VERSION}-unsigned.ipa" | sed -n '1,30p'
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShosGram-${{ env.APP_VERSION }}-unsigned-ipa
+          path: ShosGram-${{ env.APP_VERSION }}-unsigned.ipa
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Upload archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShosGram-${{ env.APP_VERSION }}-xcarchive
+          path: build/ShosGram.xcarchive
+          if-no-files-found: error
+          compression-level: 0
